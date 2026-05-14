@@ -128,6 +128,8 @@ eval "$(/opt/homebrew/bin/brew shellenv)"
 
 if (which direnv > /dev/null); then
     eval "$(direnv hook zsh)"
+else
+    echo "direnv is not installed. Please install direnv to use it."
 fi
 
 # export NODE_EXTRA_CA_CERTS=${HOME}/my-company-cert.pem
