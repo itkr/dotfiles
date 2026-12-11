@@ -6,6 +6,7 @@ alias fd='find ./ -type f -print | xargs grep'
 alias git='git stash list; git'
 alias gitbr='git branch -r --merged origin/develop | grep -v -E "develop|master"'
 alias gitl="git log --pretty='format:%C(yellow)%h %C(green)%cd %C(cyan)[%ae] %C(reset)%s %C(red)%d' --date=iso"
+alias gitv='git status -s | fzf -m --preview "git diff --color=always {2} 2>/dev/null || cat {2}" | cut -c4- | tr "\n" "\0" | xargs -0 -o vim'
 alias save_cmd='history -1 >> ~/Desktop/command_log.sh'
 alias tmux='tmux -2'
 alias vi='vi -u NONE -N'
