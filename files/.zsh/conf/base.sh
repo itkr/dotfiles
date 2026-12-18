@@ -89,41 +89,9 @@ gitc() {
     git co ${branch}
 }
 
-function gitv {
-    # git status -z はパスを引用符で囲まず、リネームは "XY 新パス\0旧パス\0" で出力する
-    # fzf には "状態 \x1f 新パス \x1f 旧パス \x1f 表示用文字列" を NUL 区切りで渡す
-    local -a recs files
-    local i=1 st new old fzf_ver
-    # --accept-nth は fzf 0.60.0 で追加された
-    if (( ! $+commands[fzf] )); then
-        print -u2 'gitv: fzf が見つかりません (0.60.0 以上が必要です)'
-        return 1
-    fi
-    fzf_ver=${${(z)"$(fzf --version)"}[1]}
-    autoload -Uz is-at-least
-    if ! is-at-least 0.60.0 "$fzf_ver"; then
-        print -u2 "gitv: fzf $fzf_ver は古いため使えません (0.60.0 以上が必要です)"
-        return 1
-    fi
-    recs=(${(0)"$(git status -z -uall)"})
-    (( $#recs )) || return
-    files=(${(0)"$(
-        while (( i <= $#recs )); do
-            st=${recs[i][1,2]} new=${recs[i][4,-1]} old=
-            [[ $st == *[RC]* ]] && old=${recs[++i]}
-            print -rn -- "$st"$'\x1f'"$new"$'\x1f'"$old"$'\x1f'"$st $new${old:+  <- $old}"$'\0'
-            (( i++ ))
-        done |
-            fzf -m --read0 --print0 -d $'\x1f' --with-nth 4 --accept-nth 2 --preview '
-                st={1} new={s2} old={s3}
-                if [ "$st" = "??" ]; then
-                    git diff --no-index --color=always -- /dev/null "$new"
-                else
-                    git diff --color=always -M HEAD -- ${old:+"$old"} "$new"
-                fi'
-    )"})
-    (( $#files )) && vim -- $files
-}
+# gitv: 変更のあるファイルを fzf で選んで開く (本体は ~/.zsh/bin/git-open-changed)
+(( ${path[(Ie)$HOME/.zsh/bin]} )) || path=($HOME/.zsh/bin $path)
+alias gitv='git-open-changed'
 
 # ########################################
 # Go

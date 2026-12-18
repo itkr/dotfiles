@@ -1,0 +1,102 @@
+#!/usr/bin/env zsh
+# git-open-changed: 変更のあるファイルを fzf で選んで開く (git open-changed でも呼べる)
+#
+#   Enter          : テキストは vim、バイナリ (pdf・画像など) は open で開く
+#   ctrl-o         : 選んだファイルをすべて open で開く
+#   ctrl-y / ctrl-e: プレビューをスクロール
+#   tab            : 複数選択
+#
+# 必要なもの: fzf 0.60.0 以上 (--accept-nth を使うため)
+#
+# 独立したスクリプトなので .zshrc のエイリアス (git='git stash list; git' など) は効かない
+
+die() {
+    print -u2 -- "git-open-changed: $*"
+    exit 1
+}
+
+check_fzf() {
+    local ver
+    (( $+commands[fzf] )) || die 'fzf が見つかりません (0.60.0 以上が必要です)'
+    ver=${${(z)"$(fzf --version)"}[1]}
+    autoload -Uz is-at-least
+    is-at-least 0.60.0 "$ver" || die "fzf $ver は古いため使えません (0.60.0 以上が必要です)"
+}
+
+# git status を fzf に渡すレコードに変換し、NUL 区切りで出力する
+#   入力: git status -z はパスを引用符で囲まず、リネームは "XY 新パス\0旧パス\0" で出力する
+#   出力: "状態 \x1f 新パス \x1f 旧パス \x1f 表示用文字列"
+# 変更がなければ何も出力せず 1 を返す
+list_changes() {
+    local -a recs
+    local i=1 st new old
+    recs=(${(0)"$(git status -z -uall)"})
+    (( $#recs )) || return 1
+    while (( i <= $#recs )); do
+        st=${recs[i][1,2]} new=${recs[i][4,-1]} old=
+        [[ $st == *[RC]* ]] && old=${recs[++i]}
+        print -rn -- "$st"$'\x1f'"$new"$'\x1f'"$old"$'\x1f'"$st $new${old:+  <- $old}"$'\0'
+        (( i++ ))
+    done
+}
+
+# fzf でファイルを選ばせ、NUL 区切りで出力する
+#   1要素目: --expect のキー名 (Enter など --expect 以外で確定したときは空)
+#   2要素目以降: 選んだファイルの新パス (リポジトリのルートからの相対パス)
+pick() {
+    local records=$1
+    print -rn -- "$records" |
+        fzf -m --read0 --print0 -d $'\x1f' --with-nth 4 --accept-nth 2 \
+            --bind 'ctrl-y:preview-up,ctrl-e:preview-down' \
+            --expect ctrl-o \
+            --header 'enter: テキストは vim / それ以外は open, ctrl-o: すべて open' \
+            --preview '
+                st={1} new={s2} old={s3}
+                if [ "$st" = "??" ]; then
+                    git diff --no-index --color=always -- /dev/null "$new"
+                else
+                    git diff --color=always -M HEAD -- ${old:+"$old"} "$new"
+                fi'
+}
+
+# 中身のあるバイナリファイルか (空ファイルも file では binary と判定されるので除く)
+is_binary() {
+    [[ -s $1 && $(file -b --mime-encoding -- "$1") == binary ]]
+}
+
+# $1 が ctrl-o ならすべて open、それ以外はテキストを vim・バイナリを open で開く
+open_files() {
+    local key=$1 f opener
+    local -a txt bin
+    shift
+    if [[ $key == ctrl-o ]]; then
+        bin=("$@")
+    else
+        for f in "$@"; do
+            if is_binary "$f"; then bin+=("$f"); else txt+=("$f"); fi
+        done
+    fi
+    if (( $+commands[open] )); then opener=open; else opener=xdg-open; fi
+    # xdg-open は1ファイルずつしか受け付けないので1件ずつ開く
+    for f in $bin; do $opener "$f"; done
+    (( $#txt )) && vim -- $txt
+}
+
+main() {
+    local top records out key
+    local -a parts files
+    check_fzf
+    top=$(git rev-parse --show-toplevel) || exit
+    # git status -z のパスは常にリポジトリのルートからの相対パスなので、
+    # 一覧とプレビューはルートで作り、開くときはルートのパスを前に付ける
+    # (vim の作業ディレクトリは呼び出した場所のままにしたいので、cd は $(...) の中だけで行う)
+    records="$(builtin cd -q -- "$top" && list_changes)" || return 0
+    out="$(builtin cd -q -- "$top" && pick "$records")"
+    # 1要素目が空のことがあるので、空要素を残して分割する
+    parts=("${(@0)out}")
+    key=$parts[1] files=(${parts[2,-1]})
+    (( $#files )) || return 0
+    open_files "$key" "$top/${^files[@]}"
+}
+
+main "$@"
